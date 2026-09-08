@@ -251,52 +251,8 @@ export async function sendLarkShippedAlert(params: {
   });
 }
 
-function dailySummaryLineToMd(line: string): string {
-  const trimmed = line.trim();
-  if (!trimmed) return "";
-
-  if (/warning/i.test(trimmed)) {
-    return `**${escapeLarkMd(trimmed)}**`;
-  }
-
-  const statusMatch = trimmed.match(/^(.*\bStatus:\s*)(.+)$/i);
-  if (statusMatch) {
-    return `${escapeLarkMd(statusMatch[1])}**${escapeLarkMd(statusMatch[2])}**`;
-  }
-
-  const poMatch = trimmed.match(/^(.*\bPO\s*Number:\s*)(.+)$/i);
-  if (poMatch) {
-    return `${escapeLarkMd(poMatch[1])}**${escapeLarkMd(poMatch[2])}**`;
-  }
-
-  const deadlineMatch = trimmed.match(/^(.*\bDeadline:\s*)(.+)$/i);
-  if (deadlineMatch) {
-    return `${escapeLarkMd(deadlineMatch[1])}**${escapeLarkMd(deadlineMatch[2])}**`;
-  }
-
-  return escapeLarkMd(trimmed);
-}
-
-export async function sendLarkDailySummary(title: string, body: string): Promise<void> {
-  const summary = truncateText(body.trim());
-  const lines =
-    summary.length > 0 ? summary.split("\n") : ["Report generation failed."];
-
-  await sendLarkCard({
-    header: {
-      template: "blue",
-      title: { tag: "plain_text", content: title },
-    },
-    elements: [
-      {
-        tag: "div",
-        text: {
-          tag: "lark_md",
-          content: lines.map(dailySummaryLineToMd).filter(Boolean).join("\n"),
-        },
-      },
-    ],
-  });
+export async function sendLarkDailySummary(_title: string, _body: string): Promise<void> {
+  // Daily fulfillment reports are paused until the cron is restored.
 }
 
 export async function sendLarkText(text: string): Promise<void> {

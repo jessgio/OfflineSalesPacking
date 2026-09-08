@@ -134,7 +134,7 @@ export function MarketingShippingLabel({ request }: { request: MarketingRequest 
     request.address_line2,
     `${request.city}, ${request.state} ${request.postal_code}`,
     request.country,
-  ].filter(Boolean);
+  ].filter((line): line is string => Boolean(line));
 
   const dueLabel = request.due_date
     ? new Date(request.due_date + "T12:00:00").toLocaleDateString(undefined, {
