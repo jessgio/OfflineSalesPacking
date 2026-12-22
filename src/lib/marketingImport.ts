@@ -19,6 +19,7 @@ export const MARKETING_IMPORT_HEADERS = [
   "notes",
   "request_purpose",
   "product_name",
+  "sku",
   "product_barcode",
   "qty",
   "rsp",
@@ -41,6 +42,7 @@ export const MARKETING_IMPORT_TEMPLATE_ROWS: string[][] = [
     "TikTok creator seeding — Q2 launch",
     "Lip Gloss Rose",
     "8801234567890",
+    "8801234567890",
     "2",
     "189000",
   ],
@@ -60,6 +62,7 @@ export const MARKETING_IMPORT_TEMPLATE_ROWS: string[][] = [
     "TikTok creator seeding — Q2 launch",
     "Face Serum 30ml",
     "8801234567891",
+    "8801234567891",
     "1",
     "425000",
   ],
@@ -78,7 +81,8 @@ export const MARKETING_IMPORT_TEMPLATE_ROWS: string[][] = [
     "",
     "Retail pop-up restock",
     "Body Lotion",
-    "",
+    "8801234567892",
+    "8801234567892",
     "1",
     "",
   ],
@@ -106,7 +110,8 @@ const HEADER_ALIASES: Record<string, string[]> = {
     "campaign",
   ],
   product_name: ["product_name", "productname", "product", "item", "item_name"],
-  product_barcode: ["product_barcode", "productbarcode", "barcode", "sku", "upc"],
+  sku: ["sku", "catalog_sku", "product_sku"],
+  product_barcode: ["product_barcode", "productbarcode", "barcode", "upc"],
   qty: ["qty", "quantity", "amount", "units"],
   rsp: ["rsp", "retail_price", "retailprice", "retail_selling_price", "price", "harga"],
 };
@@ -273,7 +278,6 @@ export function parseMarketingImportCsv(text: string): MarketingImportParseResul
     "state",
     "postal_code",
     "country",
-    "product_name",
     "qty",
   ] as const;
 
@@ -281,6 +285,10 @@ export function parseMarketingImportCsv(text: string): MarketingImportParseResul
     if (col[key] === undefined) {
       errors.push(`Missing required column: ${key.replace(/_/g, " ")}`);
     }
+  }
+
+  if (col.sku === undefined && col.product_barcode === undefined && col.product_name === undefined) {
+    errors.push("Missing required column: sku");
   }
 
   if (errors.length > 0) {
@@ -316,9 +324,11 @@ export function parseMarketingImportCsv(text: string): MarketingImportParseResul
     }
 
     const productName = cell("product_name");
+    const sku = col.sku !== undefined ? cell("sku") : "";
+    const barcode = cell("product_barcode") || sku;
     const qty = parseInt(cell("qty"), 10);
-    if (!productName) {
-      errors.push(`Row ${rowNum}: product_name is required.`);
+    if (!productName && !sku && !barcode) {
+      errors.push(`Row ${rowNum}: choose a catalog SKU (sku, product_barcode, or exact product_name).`);
       continue;
     }
     if (!Number.isFinite(qty) || qty < 1) {
@@ -385,7 +395,6 @@ export function parseMarketingImportCsv(text: string): MarketingImportParseResul
     }
 
     const pkg = byPackageId.get(packageId)!;
-    const barcode = cell("product_barcode");
     const rspRaw = col.rsp !== undefined ? cell("rsp") : "";
     const rsp = rspRaw ? parseRsp(rspRaw) : null;
     if (rspRaw && rsp === null) {
@@ -394,7 +403,8 @@ export function parseMarketingImportCsv(text: string): MarketingImportParseResul
     }
 
     pkg.items.push({
-      product_name: productName,
+      product_name: productName || sku || barcode,
+      sku: sku || undefined,
       product_barcode: barcode || undefined,
       qty,
       rsp: rsp ?? undefined,

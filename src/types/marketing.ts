@@ -143,6 +143,7 @@ export interface MarketingRequestItem {
   id?: string;
   request_id?: string;
   product_barcode: string | null;
+  sku?: string | null;
   product_name: string;
   qty: number;
   rsp?: number | null;
@@ -197,5 +198,5 @@ export interface NewMarketingRequestInput {
   country: string;
   notes?: string;
   request_purpose?: string;
-  items: { product_barcode?: string; product_name: string; qty: number; rsp?: number | null }[];
+  items: { product_barcode?: string; sku?: string; product_name: string; qty: number; rsp?: number | null }[];
 }

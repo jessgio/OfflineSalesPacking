@@ -3,7 +3,8 @@ import { generateMarketingBarcode } from "./marketingBarcode";
 import { getSupabaseErrorMessage } from "./supabaseError";
 import { normalizeRequesterDivision } from "./marketingAuth";
 import { canFulfill, isAdmin, normalizeUserRole } from "./marketingRoles";
-import { lookupProductRspByBarcodes } from "./productsDb";
+import { lookupCatalogProducts, lookupProductRspByBarcodes } from "./productsDb";
+import { resolveRequestLine } from "./productSku";
 import type {
   MarketingRequest,
   MarketingSession,
@@ -23,32 +24,56 @@ async function buildRequestItemRows(
   Array<{
     request_id: string;
     product_barcode: string | null;
+    sku: string;
     product_name: string;
     qty: number;
     rsp: number | null;
   }>
 > {
-  const barcodes = items
-    .map((item) => item.product_barcode?.trim())
-    .filter((barcode): barcode is string => !!barcode);
+  const catalog = await lookupCatalogProducts(items);
+  const resolved = items.map((item) => resolveRequestLine(catalog, item));
+  const barcodes = resolved.map((item) => item.product_barcode);
   const rspByBarcode = await lookupProductRspByBarcodes(barcodes);
 
-  return items.map((item) => {
-    const barcode = item.product_barcode?.trim() || null;
+  return resolved.map((item) => {
     const explicitRsp =
       item.rsp != null && Number.isFinite(item.rsp) && item.rsp > 0
         ? Math.round(item.rsp)
         : null;
-    const catalogRsp = barcode ? rspByBarcode.get(barcode) ?? null : null;
+    const catalogRsp = rspByBarcode.get(item.product_barcode) ?? null;
 
     return {
       request_id: requestId,
-      product_barcode: barcode,
-      product_name: item.product_name.trim(),
+      product_barcode: item.product_barcode,
+      sku: item.sku,
+      product_name: item.product_name,
       qty: item.qty,
       rsp: explicitRsp ?? catalogRsp,
     };
   });
+}
+
+function isMissingSkuColumn(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  const message = `${error.message ?? ""} ${error.code ?? ""}`.toLowerCase();
+  return message.includes("sku") && (message.includes("does not exist") || message.includes("42703"));
+}
+
+async function insertMarketingRequestItems(
+  itemRows: Array<{
+    request_id: string;
+    product_barcode: string | null;
+    sku: string;
+    product_name: string;
+    qty: number;
+    rsp: number | null;
+  }>
+) {
+  const first = await supabase.from("marketing_request_items").insert(itemRows);
+  if (!isMissingSkuColumn(first.error)) return first;
+  return supabase.from("marketing_request_items").insert(
+    itemRows.map(({ sku: _sku, ...row }) => row)
+  );
 }
 
 async function rememberMarketingRequestPurpose(purpose: string | null): Promise<void> {
@@ -189,7 +214,7 @@ export async function createMarketingRequest(
 
   const itemRows = await buildRequestItemRows(request.id, input.items);
 
-  const { error: itemsError } = await supabase.from("marketing_request_items").insert(itemRows);
+  const { error: itemsError } = await insertMarketingRequestItems(itemRows);
   if (itemsError) {
     await supabase.from("marketing_requests").delete().eq("id", request.id);
     throw new Error(getSupabaseErrorMessage(itemsError, "Failed to save request items"));
@@ -268,7 +293,7 @@ export async function updateMarketingRequest(
 
   const itemRows = await buildRequestItemRows(id, input.items);
 
-  const { error: itemsError } = await supabase.from("marketing_request_items").insert(itemRows);
+  const { error: itemsError } = await insertMarketingRequestItems(itemRows);
   if (itemsError) {
     throw new Error(getSupabaseErrorMessage(itemsError, "Failed to save request items"));
   }
@@ -631,20 +656,33 @@ export async function markMarketingRequestShipped(id: string, shippedBy: string)
 }
 
 export async function searchProducts(query: string): Promise<
-  { barcode: string; clean_name: string; rsp: number | null }[]
+  { barcode: string; sku: string; clean_name: string; rsp: number | null }[]
 > {
   const term = query.trim();
   if (term.length < 2) return [];
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("products")
-    .select("barcode, clean_name, rsp")
-    .or(`clean_name.ilike.%${term}%,barcode.ilike.%${term}%`)
+    .select("barcode, sku, clean_name, rsp")
+    .or(
+      `clean_name.ilike.%${term}%,barcode.ilike.%${term}%,sku.ilike.%${term}%,sociolla_sku.ilike.%${term}%`
+    )
     .limit(12);
+
+  if (isMissingSkuColumn(error)) {
+    const legacy = await supabase
+      .from("products")
+      .select("barcode, clean_name, rsp")
+      .or(`clean_name.ilike.%${term}%,barcode.ilike.%${term}%,sociolla_sku.ilike.%${term}%`)
+      .limit(12);
+    data = legacy.data as typeof data;
+    error = legacy.error;
+  }
 
   if (error) throw new Error(getSupabaseErrorMessage(error, "Product search failed"));
   return (data ?? []).map((row) => ({
     barcode: row.barcode,
+    sku: ("sku" in row && typeof row.sku === "string" && row.sku.trim()) || row.barcode,
     clean_name: row.clean_name,
     rsp: row.rsp != null ? Number(row.rsp) : null,
   }));

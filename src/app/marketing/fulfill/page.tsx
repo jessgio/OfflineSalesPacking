@@ -26,6 +26,7 @@ import { MarketingChatNotifications } from "../../../components/marketing/Market
 import { MarketingNewOrdersBadge } from "../../../components/marketing/MarketingNewOrdersBadge";
 import { MarketingRequestDetailModal } from "../../../components/marketing/MarketingRequestDetailModal";
 import { MarketingShipmentsRegistry } from "../../../components/marketing/MarketingShipmentsRegistry";
+import { MarketingPackingFilterBar } from "../../../components/marketing/MarketingPackingFilterBar";
 import { RequestChat } from "../../../components/marketing/RequestChat";
 import { useAutoRefresh } from "../../../hooks/useAutoRefresh";
 import { useMarketingChatUnread } from "../../../hooks/useMarketingChatUnread";
@@ -49,6 +50,12 @@ import {
 } from "../../../lib/marketingDb";
 import { downloadMarketingHistoryExport } from "../../../lib/marketingExport";
 import { isMarketingBarcode } from "../../../lib/marketingBarcode";
+import {
+  buildPackingPortalFilterOptions,
+  defaultPackingPortalFilters,
+  filterPackingPortalRequests,
+  type PackingPortalFilters,
+} from "../../../lib/marketingQueueFilters";
 
 const tabBtnBase = "px-4 py-2.5 text-sm font-bold border-b-2 transition";
 
@@ -96,6 +103,9 @@ export default function MarketingFulfillPage() {
   const [completedRequests, setCompletedRequests] = useState<MarketingRequest[]>([]);
   const [allRequests, setAllRequests] = useState<MarketingRequest[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [activeFilters, setActiveFilters] = useState<PackingPortalFilters>(() => defaultPackingPortalFilters());
+  const [historyFilters, setHistoryFilters] = useState<PackingPortalFilters>(() => defaultPackingPortalFilters());
+  const [shipmentFilters, setShipmentFilters] = useState<PackingPortalFilters>(() => defaultPackingPortalFilters());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [packerName, setPackerName] = useState("");
@@ -330,32 +340,78 @@ export default function MarketingFulfillPage() {
     );
   };
 
+  const filteredActiveRequests = useMemo(
+    () => filterPackingPortalRequests(requests, activeFilters),
+    [requests, activeFilters]
+  );
+  const filteredCompletedRequests = useMemo(
+    () => filterPackingPortalRequests(completedRequests, historyFilters),
+    [completedRequests, historyFilters]
+  );
+  const filteredShipmentRequests = useMemo(
+    () => filterPackingPortalRequests(allRequests, shipmentFilters),
+    [allRequests, shipmentFilters]
+  );
+  const activeFilterOptions = useMemo(() => buildPackingPortalFilterOptions(requests), [requests]);
+  const historyFilterOptions = useMemo(
+    () => buildPackingPortalFilterOptions(completedRequests),
+    [completedRequests]
+  );
+  const shipmentFilterOptions = useMemo(
+    () => buildPackingPortalFilterOptions(allRequests),
+    [allRequests]
+  );
+
+  const applyActiveFilters = (next: PackingPortalFilters) => {
+    setActiveFilters(next);
+    const visible = new Set(filterPackingPortalRequests(requests, next).map((req) => req.id));
+    setSelectedIds((prev) => prev.filter((id) => visible.has(id)));
+  };
+
+  const applyHistoryFilters = (next: PackingPortalFilters) => {
+    setHistoryFilters(next);
+    const visible = new Set(filterPackingPortalRequests(completedRequests, next).map((req) => req.id));
+    setSelectedIds((prev) => prev.filter((id) => visible.has(id)));
+  };
+
+  const applyShipmentFilters = (next: PackingPortalFilters) => {
+    setShipmentFilters(next);
+    const visible = new Set(filterPackingPortalRequests(allRequests, next).map((req) => req.id));
+    setSelectedIds((prev) => prev.filter((id) => visible.has(id)));
+  };
+
   const toggleSelectAllHistory = () => {
-    if (selectedIds.length === completedRequests.length) {
+    if (
+      filteredCompletedRequests.length > 0 &&
+      selectedIds.length === filteredCompletedRequests.length
+    ) {
       setSelectedIds([]);
       return;
     }
-    setSelectedIds(completedRequests.map((req) => req.id));
+    setSelectedIds(filteredCompletedRequests.map((req) => req.id));
   };
 
   const toggleSelectAllActive = () => {
-    if (selectedIds.length === requests.length) {
+    if (filteredActiveRequests.length > 0 && selectedIds.length === filteredActiveRequests.length) {
       setSelectedIds([]);
       return;
     }
-    setSelectedIds(requests.map((req) => req.id));
+    setSelectedIds(filteredActiveRequests.map((req) => req.id));
   };
 
   const toggleSelectAllShipments = () => {
-    if (selectedIds.length === allRequests.length) {
+    if (
+      filteredShipmentRequests.length > 0 &&
+      selectedIds.length === filteredShipmentRequests.length
+    ) {
       setSelectedIds([]);
       return;
     }
-    setSelectedIds(allRequests.map((req) => req.id));
+    setSelectedIds(filteredShipmentRequests.map((req) => req.id));
   };
 
   const handleExportSelected = () => {
-    const selected = completedRequests.filter((req) => selectedIds.includes(req.id));
+    const selected = filteredCompletedRequests.filter((req) => selectedIds.includes(req.id));
     downloadMarketingHistoryExport(selected);
   };
 
@@ -408,10 +464,10 @@ export default function MarketingFulfillPage() {
   };
 
   const selectionSource = useMemo(() => {
-    if (moduleTab === "HISTORY") return completedRequests;
-    if (moduleTab === "SHIPMENTS") return allRequests;
-    return requests;
-  }, [moduleTab, completedRequests, allRequests, requests]);
+    if (moduleTab === "HISTORY") return filteredCompletedRequests;
+    if (moduleTab === "SHIPMENTS") return filteredShipmentRequests;
+    return filteredActiveRequests;
+  }, [moduleTab, filteredCompletedRequests, filteredShipmentRequests, filteredActiveRequests]);
 
   const selectedBiteshipCount = useMemo(
     () =>
@@ -427,7 +483,7 @@ export default function MarketingFulfillPage() {
     }
     if (selectedIds.length === 0) return;
 
-    const pendingSelected = requests.filter(
+    const pendingSelected = filteredActiveRequests.filter(
       (req) => selectedIds.includes(req.id) && req.status === "pending"
     );
     if (pendingSelected.length === 0) {
@@ -465,7 +521,7 @@ export default function MarketingFulfillPage() {
   };
 
   const pendingCount = requests.filter((r) => r.status === "pending").length;
-  const selectedPendingCount = requests.filter(
+  const selectedPendingCount = filteredActiveRequests.filter(
     (req) => selectedIds.includes(req.id) && req.status === "pending"
   ).length;
   const viewingRequest = allRequests.find((req) => req.id === viewingRequestId) ?? null;
@@ -526,6 +582,13 @@ export default function MarketingFulfillPage() {
                 Products
               </DashButton>
             </Link>
+            {isAdmin(chatSession) && (
+              <Link href="/marketing/skus">
+                <DashButton variant="secondary" size="sm">
+                  SKUs
+                </DashButton>
+              </Link>
+            )}
             <div className="text-sm font-bold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-full">
               {pendingCount} pending
             </div>
@@ -643,30 +706,63 @@ export default function MarketingFulfillPage() {
             <Loader2 className="animate-spin w-10 h-10 text-violet-600" />
           </CenteredPage>
         ) : moduleTab === "SHIPMENTS" ? (
-          <MarketingShipmentsRegistry
-            requests={allRequests}
-            session={chatSession}
-            onViewRequest={handleViewRequest}
-            onUpdated={() => loadQueue(true)}
-            live
-            selectable
-            selectedIds={selectedIds}
-            onToggleRow={toggleSelection}
-            onToggleAll={toggleSelectAllShipments}
-            allVisibleSelected={
-              allRequests.length > 0 && selectedIds.length === allRequests.length
-            }
-          />
+          <div className="space-y-4">
+            <MarketingPackingFilterBar
+              filters={shipmentFilters}
+              filterOptions={shipmentFilterOptions}
+              resultCount={filteredShipmentRequests.length}
+              totalCount={allRequests.length}
+              onFiltersChange={applyShipmentFilters}
+              onClearFilters={() => applyShipmentFilters(defaultPackingPortalFilters())}
+              showStatusFilter
+              dateFields={["submitted", "due", "packed", "shipped"]}
+            />
+            {allRequests.length > 0 && filteredShipmentRequests.length === 0 ? (
+              <SurfaceCard className="p-12 text-center">
+                <p className="text-gray-600 font-medium">No shipments match these filters.</p>
+              </SurfaceCard>
+            ) : (
+              <MarketingShipmentsRegistry
+                requests={filteredShipmentRequests}
+                session={chatSession}
+                onViewRequest={handleViewRequest}
+                onUpdated={() => loadQueue(true)}
+                live
+                selectable
+                selectedIds={selectedIds}
+                onToggleRow={toggleSelection}
+                onToggleAll={toggleSelectAllShipments}
+                allVisibleSelected={
+                  filteredShipmentRequests.length > 0 &&
+                  selectedIds.length === filteredShipmentRequests.length
+                }
+              />
+            )}
+          </div>
         ) : moduleTab === "HISTORY" ? (
-          completedRequests.length === 0 ? (
-            <SurfaceCard className="p-12 text-center">
-              <Archive className="w-12 h-12 text-gray-500 mx-auto mb-3" />
-              <p className="text-gray-600 font-medium">No completed marketing shipments yet.</p>
-              <p className="text-sm text-gray-500 mt-2">
-                Orders appear here after they are marked shipped from the active queue.
-              </p>
-            </SurfaceCard>
-          ) : (
+          <div className="space-y-4">
+            <MarketingPackingFilterBar
+              filters={historyFilters}
+              filterOptions={historyFilterOptions}
+              resultCount={filteredCompletedRequests.length}
+              totalCount={completedRequests.length}
+              onFiltersChange={applyHistoryFilters}
+              onClearFilters={() => applyHistoryFilters(defaultPackingPortalFilters())}
+              dateFields={["submitted", "due", "packed", "shipped"]}
+            />
+            {completedRequests.length === 0 ? (
+              <SurfaceCard className="p-12 text-center">
+                <Archive className="w-12 h-12 text-gray-500 mx-auto mb-3" />
+                <p className="text-gray-600 font-medium">No completed marketing shipments yet.</p>
+                <p className="text-sm text-gray-500 mt-2">
+                  Orders appear here after they are marked shipped from the active queue.
+                </p>
+              </SurfaceCard>
+            ) : filteredCompletedRequests.length === 0 ? (
+              <SurfaceCard className="p-12 text-center">
+                <p className="text-gray-600 font-medium">No completed shipments match these filters.</p>
+              </SurfaceCard>
+            ) : (
             <SurfaceCard className="overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 bg-gray-50/80">
                 <h2 className="font-bold text-gray-900">Shipped orders</h2>
@@ -683,8 +779,8 @@ export default function MarketingFulfillPage() {
                         <input
                           type="checkbox"
                           checked={
-                            completedRequests.length > 0 &&
-                            selectedIds.length === completedRequests.length
+                            filteredCompletedRequests.length > 0 &&
+                            selectedIds.length === filteredCompletedRequests.length
                           }
                           onChange={toggleSelectAllHistory}
                           aria-label="Select all completed orders"
@@ -701,7 +797,7 @@ export default function MarketingFulfillPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {completedRequests.map((req) => {
+                    {filteredCompletedRequests.map((req) => {
                       const isSelected = selectedIds.includes(req.id);
                       const isViewing = viewingRequestId === req.id;
                       return (
@@ -761,14 +857,41 @@ export default function MarketingFulfillPage() {
                 </table>
               </div>
             </SurfaceCard>
-          )
+            )}
+          </div>
         ) : requests.length === 0 ? (
-          <SurfaceCard className="p-12 text-center">
-            <Package className="w-12 h-12 text-gray-500 mx-auto mb-3" />
-            <p className="text-gray-600 font-medium">No pending marketing requests.</p>
-          </SurfaceCard>
+          <>
+            <MarketingPackingFilterBar
+              filters={activeFilters}
+              filterOptions={activeFilterOptions}
+              resultCount={0}
+              totalCount={0}
+              onFiltersChange={applyActiveFilters}
+              onClearFilters={() => applyActiveFilters(defaultPackingPortalFilters())}
+              dateFields={["submitted", "due"]}
+            />
+            <SurfaceCard className="p-12 text-center">
+              <Package className="w-12 h-12 text-gray-500 mx-auto mb-3" />
+              <p className="text-gray-600 font-medium">No pending marketing requests.</p>
+            </SurfaceCard>
+          </>
         ) : (
           <>
+            <MarketingPackingFilterBar
+              filters={activeFilters}
+              filterOptions={activeFilterOptions}
+              resultCount={filteredActiveRequests.length}
+              totalCount={requests.length}
+              onFiltersChange={applyActiveFilters}
+              onClearFilters={() => applyActiveFilters(defaultPackingPortalFilters())}
+              dateFields={["submitted", "due"]}
+            />
+            {filteredActiveRequests.length === 0 ? (
+              <SurfaceCard className="p-12 text-center">
+                <p className="text-gray-600 font-medium">No active orders match these filters.</p>
+              </SurfaceCard>
+            ) : (
+            <>
             <div className="flex items-center justify-between gap-3 px-1">
               <p className="text-sm text-gray-600">
                 Select orders to batch print labels or mark pending orders packed with a manifest.
@@ -776,7 +899,10 @@ export default function MarketingFulfillPage() {
               <label className="inline-flex items-center gap-2 text-sm font-semibold text-gray-700 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={requests.length > 0 && selectedIds.length === requests.length}
+                  checked={
+                    filteredActiveRequests.length > 0 &&
+                    selectedIds.length === filteredActiveRequests.length
+                  }
                   onChange={toggleSelectAllActive}
                   className="w-4 h-4 rounded border-gray-300 text-violet-600 focus:ring-violet-500"
                 />
@@ -784,7 +910,7 @@ export default function MarketingFulfillPage() {
               </label>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-            {requests.map((req) => {
+            {filteredActiveRequests.map((req) => {
               const isSelected = selectedIds.includes(req.id);
               const isUnseen = (unseenByRequestId[req.id] ?? 0) > 0;
               return (
@@ -875,6 +1001,11 @@ export default function MarketingFulfillPage() {
                   {(req.items ?? []).map((item) => (
                     <li key={item.id ?? `${item.product_name}-${item.qty}`}>
                       <span className="font-bold">{item.qty}×</span> {item.product_name}
+                      {(item.sku || item.product_barcode) && (
+                        <span className="text-gray-500 font-mono text-xs ml-2">
+                          {item.sku || item.product_barcode}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -968,6 +1099,8 @@ export default function MarketingFulfillPage() {
             })}
           </div>
           </>
+            )}
+          </>
         )}
 
         <p className="text-center text-xs text-gray-600">
@@ -1045,7 +1178,7 @@ export default function MarketingFulfillPage() {
                   <DashButton
                     variant="danger"
                     size="md"
-                    onClick={() => handleBatchDeleteSelected(allRequests)}
+                    onClick={() => handleBatchDeleteSelected(filteredShipmentRequests)}
                     disabled={batchDeleting}
                   >
                     {batchDeleting ? (
@@ -1083,7 +1216,7 @@ export default function MarketingFulfillPage() {
                   <DashButton
                     variant="danger"
                     size="md"
-                    onClick={() => handleBatchDeleteSelected(completedRequests)}
+                    onClick={() => handleBatchDeleteSelected(filteredCompletedRequests)}
                     disabled={batchDeleting}
                   >
                     {batchDeleting ? (

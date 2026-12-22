@@ -214,6 +214,7 @@ export default function ProductDatabasePage() {
             Upload a CSV to add or update products. Required columns:{" "}
             <span className="font-mono font-semibold">barcode</span>,{" "}
             <span className="font-mono font-semibold">clean_name</span>. Optional:{" "}
+            <span className="font-mono font-semibold">sku</span>,{" "}
             <span className="font-mono font-semibold">rsp</span> (IDR),{" "}
             <span className="font-mono font-semibold">sociolla_sku</span>.
           </p>
@@ -270,6 +271,7 @@ export default function ProductDatabasePage() {
                   <thead className="bg-gray-50 text-left text-xs font-bold uppercase text-gray-600">
                     <tr>
                       <th className="px-4 py-3">Barcode</th>
+                      <th className="px-4 py-3">SKU</th>
                       <th className="px-4 py-3">Name</th>
                       <th className="px-4 py-3 text-right">RSP</th>
                     </tr>
@@ -278,6 +280,7 @@ export default function ProductDatabasePage() {
                     {importPreview.map((row) => (
                       <tr key={row.barcode} className="border-t border-gray-100">
                         <td className="px-4 py-2 font-mono text-xs">{row.barcode}</td>
+                        <td className="px-4 py-2 font-mono text-xs">{row.sku}</td>
                         <td className="px-4 py-2">{row.clean_name}</td>
                         <td className="px-4 py-2 text-right">
                           {row.rsp != null ? formatIdr(row.rsp) : "—"}
@@ -314,7 +317,7 @@ export default function ProductDatabasePage() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name or barcode…"
+                placeholder="Search SKU, name, or barcode…"
                 className={cx(fieldInput, "w-full pl-9")}
               />
             </div>
@@ -337,6 +340,7 @@ export default function ProductDatabasePage() {
               <table className="w-full text-sm min-w-[720px]">
                 <thead className="bg-gray-50 text-left text-xs font-bold uppercase text-gray-600">
                   <tr>
+                    <th className="px-4 py-3">SKU</th>
                     <th className="px-4 py-3">Barcode</th>
                     <th className="px-4 py-3">Product name</th>
                     <th className="px-4 py-3">Sociolla SKU</th>
@@ -347,7 +351,8 @@ export default function ProductDatabasePage() {
                 <tbody>
                   {products.map((product) => (
                     <tr key={product.barcode} className="border-t border-gray-100">
-                      <td className="px-4 py-3 font-mono text-xs text-gray-800">{product.barcode}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-800">{product.sku}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-600">{product.barcode}</td>
                       <td className="px-4 py-3 text-gray-900">{product.clean_name}</td>
                       <td className="px-4 py-3 font-mono text-xs text-gray-600">
                         {product.sociolla_sku ?? "—"}
