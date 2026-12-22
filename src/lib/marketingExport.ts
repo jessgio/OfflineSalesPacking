@@ -25,6 +25,7 @@ const EXPORT_HEADERS = [
   "actual_shipping_label_by",
   "actual_shipping_label_at",
   "product_name",
+  "sku",
   "product_barcode",
   "qty",
   "request_purpose",
@@ -50,7 +51,9 @@ export function buildMarketingHistoryExportCsv(requests: MarketingRequest[]): st
   const rows: string[] = [EXPORT_HEADERS.join(",")];
 
   for (const req of requests) {
-    const items = req.items?.length ? req.items : [{ product_name: "", product_barcode: null, qty: 0 }];
+    const items = req.items?.length
+      ? req.items
+      : [{ product_name: "", sku: null, product_barcode: null, qty: 0 }];
     for (const item of items) {
       const line = [
         req.barcode,
@@ -77,6 +80,7 @@ export function buildMarketingHistoryExportCsv(requests: MarketingRequest[]): st
         req.actual_shipping_label_by ?? "",
         formatTimestamp(req.actual_shipping_label_at),
         item.product_name,
+        item.sku ?? item.product_barcode ?? "",
         item.product_barcode ?? "",
         String(item.qty),
         req.request_purpose ?? "",

@@ -36,9 +36,10 @@ import {
   fetchMarketingRequestsByUser,
   fetchAllMarketingRequestsForRegistry,
   refreshMarketingSession,
-  searchProducts,
   updateMarketingRequest,
 } from "../../lib/marketingDb";
+import { lookupCatalogProducts } from "../../lib/productsDb";
+import { collectCatalogSkuErrors } from "../../lib/productSku";
 import {
   downloadMarketingImportTemplate,
   parseMarketingImportCsv,
@@ -52,6 +53,7 @@ import { MarketingPortalShipmentsPanel } from "../../components/marketing/Market
 import { MarketingSavedPurposesManager } from "../../components/marketing/MarketingSavedPurposesManager";
 import { MarketingSummaryPanel } from "../../components/marketing/MarketingSummaryPanel";
 import { MarketingPurposeSummary } from "../../components/marketing/MarketingPurposeSummary";
+import { MarketingSkuPicker } from "../../components/marketing/MarketingSkuPicker";
 import { RequestChat } from "../../components/marketing/RequestChat";
 import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { useMarketingChatUnread } from "../../hooks/useMarketingChatUnread";
@@ -64,7 +66,20 @@ import {
   type MarketingSession,
 } from "../../types/marketing";
 
-type DraftItem = { product_barcode: string; product_name: string; qty: number; rsp?: number | null };
+type DraftItem = {
+  sku: string;
+  product_barcode: string;
+  product_name: string;
+  qty: number;
+  rsp?: number | null;
+};
+
+const EMPTY_DRAFT_ITEM: DraftItem = {
+  sku: "",
+  product_barcode: "",
+  product_name: "",
+  qty: 1,
+};
 
 const statusStyles: Record<string, string> = {
   pending: "bg-amber-100 text-amber-800",
@@ -141,12 +156,8 @@ export default function MarketingPage() {
   const [notes, setNotes] = useState("");
   const [requestPurpose, setRequestPurpose] = useState("");
   const [savedPurposes, setSavedPurposes] = useState<string[]>([]);
-  const [items, setItems] = useState<DraftItem[]>([{ product_barcode: "", product_name: "", qty: 1 }]);
+  const [items, setItems] = useState<DraftItem[]>([EMPTY_DRAFT_ITEM]);
 
-  const [activeLookupIndex, setActiveLookupIndex] = useState<number | null>(null);
-  const [productHits, setProductHits] = useState<
-    { barcode: string; clean_name: string; rsp: number | null }[]
-  >([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submitSuccess, setSubmitSuccess] = useState("");
@@ -244,24 +255,6 @@ export default function MarketingPage() {
     void loadDashboardRequests(true);
   }, 15000, !!session);
 
-  useEffect(() => {
-    if (activeLookupIndex === null) {
-      setProductHits([]);
-      return;
-    }
-
-    const query = items[activeLookupIndex]?.product_name.trim() ?? "";
-    if (query.length < 2) {
-      setProductHits([]);
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      searchProducts(query).then(setProductHits).catch(() => setProductHits([]));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [activeLookupIndex, items]);
-
   const handleLogout = () => {
     clearMarketingSession();
     setSession(null);
@@ -269,41 +262,15 @@ export default function MarketingPage() {
   };
 
   const addItem = () => {
-    setItems((prev) => [...prev, { product_barcode: "", product_name: "", qty: 1 }]);
+    setItems((prev) => [...prev, { ...EMPTY_DRAFT_ITEM }]);
   };
 
   const removeItem = (index: number) => {
     setItems((prev) => prev.filter((_, i) => i !== index));
-    setActiveLookupIndex((current) => {
-      if (current === null) return null;
-      if (current === index) {
-        setProductHits([]);
-        return null;
-      }
-      return current > index ? current - 1 : current;
-    });
   };
 
   const updateItem = (index: number, patch: Partial<DraftItem>) => {
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-  };
-
-  const pickProduct = (
-    index: number,
-    product: { barcode: string; clean_name: string; rsp: number | null }
-  ) => {
-    updateItem(index, {
-      product_barcode: product.barcode,
-      product_name: product.clean_name,
-      rsp: product.rsp,
-    });
-    setProductHits([]);
-    setActiveLookupIndex(null);
-  };
-
-  const handleProductNameChange = (index: number, value: string) => {
-    updateItem(index, { product_name: value });
-    setActiveLookupIndex(index);
   };
 
   const resetForm = () => {
@@ -320,9 +287,7 @@ export default function MarketingPage() {
     setCountry("Indonesia");
     setNotes("");
     setRequestPurpose("");
-    setItems([{ product_barcode: "", product_name: "", qty: 1 }]);
-    setActiveLookupIndex(null);
-    setProductHits([]);
+    setItems([{ ...EMPTY_DRAFT_ITEM }]);
   };
 
   const loadRequestForEdit = (req: MarketingRequest) => {
@@ -346,12 +311,13 @@ export default function MarketingPage() {
     setItems(
       (req.items ?? []).length > 0
         ? (req.items ?? []).map((item) => ({
+            sku: item.sku ?? "",
             product_barcode: item.product_barcode ?? "",
             product_name: item.product_name,
             qty: item.qty,
             rsp: item.rsp ?? undefined,
           }))
-        : [{ product_barcode: "", product_name: "", qty: 1 }]
+        : [{ ...EMPTY_DRAFT_ITEM }]
     );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -403,6 +369,16 @@ export default function MarketingPage() {
         return;
       }
 
+      const catalog = await lookupCatalogProducts(result.packages.flatMap((pkg) => pkg.items));
+      const skuErrors = collectCatalogSkuErrors(
+        catalog,
+        result.packages.flatMap((pkg) => pkg.items)
+      );
+      if (skuErrors.length > 0) {
+        setImportErrors(skuErrors);
+        return;
+      }
+
       setImportPreview(result.preview);
       setImportPackages(result.packages);
     } catch (err: unknown) {
@@ -451,8 +427,11 @@ export default function MarketingPage() {
     setSubmitting(true);
 
     try {
-      const validItems = items.filter((item) => item.product_name.trim() && item.qty > 0);
-      if (!validItems.length) throw new Error("Add at least one product with a name and quantity.");
+      const validItems = items.filter((item) => item.sku.trim() && item.qty > 0);
+      if (!validItems.length) throw new Error("Choose at least one catalog SKU with a quantity.");
+      if (items.some((item) => !item.sku.trim())) {
+        throw new Error("Each item must be a catalog SKU. Free-text products are not allowed.");
+      }
       if (!postalCode.trim()) throw new Error("Postal / ZIP code is required.");
       if (!city.trim() || !state.trim()) {
         throw new Error("Enter a valid postal code so city and region can be filled in.");
@@ -558,6 +537,13 @@ export default function MarketingPage() {
               notifications={notifications}
               onSelectRequest={handleNotificationSelect}
             />
+            {isAdmin(session) && (
+              <Link href="/marketing/skus">
+                <DashButton variant="secondary" size="sm">
+                  SKUs
+                </DashButton>
+              </Link>
+            )}
             <span className="text-sm text-gray-600 hidden sm:block">
               {session.displayName}
               <span className="text-gray-400"> · </span>
@@ -686,7 +672,7 @@ export default function MarketingPage() {
               products. Use <span className="font-mono font-semibold">request_purpose</span> for internal
               event/campaign tracking (not printed on labels). Optional{" "}
               <span className="font-mono font-semibold">rsp</span> per line overrides the product catalog
-              for insurance value; leave blank to use the catalog RSP when a barcode is set.
+              for insurance value; leave blank to use the catalog RSP. Each row must use an existing catalog SKU.
             </p>
 
             <div className="flex flex-wrap gap-2 mb-6">
@@ -906,45 +892,12 @@ export default function MarketingPage() {
               <div className="space-y-3">
                 {items.map((item, index) => (
                   <div key={index} className="border border-gray-200 rounded-xl p-4 bg-gray-50">
-                    <div className="flex gap-2 mb-2">
-                      <div className="flex-1 relative min-w-0">
-                        <input
-                          value={item.product_name}
-                          onChange={(e) => handleProductNameChange(index, e.target.value)}
-                          onFocus={() => setActiveLookupIndex(index)}
-                          onBlur={() => {
-                            window.setTimeout(() => {
-                              setActiveLookupIndex((current) => (current === index ? null : current));
-                            }, 150);
-                          }}
-                          placeholder="Product name — type to search SKU or enter freely"
-                          required
-                          autoComplete="off"
-                          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white text-gray-900 focus:ring-2 focus:ring-violet-400 focus:border-violet-400 outline-none"
-                        />
-                        {activeLookupIndex === index && productHits.length > 0 && (
-                          <ul className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-auto">
-                            {productHits.map((hit) => (
-                              <li key={hit.barcode}>
-                                <button
-                                  type="button"
-                                  onMouseDown={(e) => e.preventDefault()}
-                                  onClick={() => pickProduct(index, hit)}
-                                  className="w-full text-left px-3 py-2 text-sm hover:bg-violet-50"
-                                >
-                                  <span className="font-medium">{hit.clean_name}</span>
-                                  <span className="text-gray-600 ml-2 font-mono text-xs">{hit.barcode}</span>
-                                  {hit.rsp != null && hit.rsp > 0 && (
-                                    <span className="text-violet-700 ml-2 text-xs font-semibold">
-                                      RSP {hit.rsp.toLocaleString("id-ID")}
-                                    </span>
-                                  )}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
+                    <div className="flex gap-2">
+                      <MarketingSkuPicker
+                        key={`${editingId ?? "new"}-${index}`}
+                        value={item}
+                        onChange={(next) => updateItem(index, next)}
+                      />
                       <input
                         type="number"
                         min={1}
@@ -958,12 +911,6 @@ export default function MarketingPage() {
                         </DashButton>
                       )}
                     </div>
-                    <input
-                      value={item.product_barcode}
-                      onChange={(e) => updateItem(index, { product_barcode: e.target.value })}
-                      placeholder="Barcode / SKU (optional — filled when you pick from search)"
-                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs bg-white text-gray-800"
-                    />
                   </div>
                 ))}
               </div>

@@ -216,7 +216,7 @@ export function MarketingSummaryPanel({
                         )}
                         <td className="px-3 py-3 font-medium text-gray-900">{item.product_name}</td>
                         <td className="px-3 py-3 font-mono text-xs text-gray-700">
-                          {item.product_barcode || "—"}
+                          {item.sku || item.product_barcode || "—"}
                         </td>
                         <td className="px-3 py-3 text-right font-bold tabular-nums text-gray-900">{item.qty}</td>
                         {isFirstItem && (

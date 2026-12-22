@@ -2,19 +2,21 @@ import type { ProductRow } from "./productsDb";
 
 export const PRODUCT_IMPORT_HEADERS = [
   "barcode",
+  "sku",
   "clean_name",
   "rsp",
   "sociolla_sku",
 ] as const;
 
 export const PRODUCT_IMPORT_TEMPLATE_ROWS: string[][] = [
-  ["8801234567890", "Lip Gloss Rose", "189000", "AEB.LG-ROSE01"],
-  ["8801234567891", "Face Serum 30ml", "425000", ""],
-  ["8801234567892", "Body Lotion", "156000", ""],
+  ["8801234567890", "8801234567890", "Lip Gloss Rose", "189000", "AEB.LG-ROSE01"],
+  ["8801234567891", "8801234567891", "Face Serum 30ml", "425000", ""],
+  ["8801234567892", "8801234567892", "Body Lotion", "156000", ""],
 ];
 
 const HEADER_ALIASES: Record<string, string[]> = {
-  barcode: ["barcode", "product_barcode", "upc", "ean", "sku"],
+  barcode: ["barcode", "product_barcode", "upc", "ean"],
+  sku: ["sku", "catalog_sku", "product_sku"],
   clean_name: ["clean_name", "cleanname", "product_name", "productname", "name"],
   rsp: ["rsp", "retail_price", "retailprice", "retail_selling_price", "price", "harga"],
   sociolla_sku: ["sociolla_sku", "sociollasku", "retailer_sku"],
@@ -136,7 +138,9 @@ export function parseProductImportCsv(text: string): ProductImportParseResult {
     const rowNum = r + 1;
     const cell = (key: string) => (row[col[key]] ?? "").trim();
 
-    const barcode = cell("barcode");
+    const skuCell = col.sku !== undefined ? cell("sku") : "";
+    const barcode = cell("barcode") || skuCell;
+    const sku = skuCell || barcode;
     const cleanName = cell("clean_name");
 
     if (!barcode) {
@@ -162,8 +166,9 @@ export function parseProductImportCsv(text: string): ProductImportParseResult {
 
     products.push({
       barcode,
+      sku,
       clean_name: cleanName,
-      sociolla_sku: cell("sociolla_sku") || null,
+      sociolla_sku: col.sociolla_sku !== undefined ? cell("sociolla_sku") || null : null,
       rsp,
     });
   }
