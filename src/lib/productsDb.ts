@@ -57,6 +57,29 @@ export async function fetchProducts(query?: string): Promise<ProductRow[]> {
   return ((data ?? []) as unknown as RawProductRow[]).map(normalizeProductRow);
 }
 
+export async function fetchAllProducts(): Promise<ProductRow[]> {
+  const pageSize = 1000;
+  const rows: ProductRow[] = [];
+
+  for (let from = 0; ; from += pageSize) {
+    const to = from + pageSize - 1;
+    const run = (select: string) =>
+      supabase.from("products").select(select).order("sku").order("barcode").range(from, to);
+
+    let { data, error } = await run(PRODUCT_SELECT);
+    if (isMissingSkuColumn(error)) {
+      ({ data, error } = await run(PRODUCT_SELECT_LEGACY));
+    }
+    if (error) throw new Error(getSupabaseErrorMessage(error, "Failed to load products"));
+
+    const page = ((data ?? []) as unknown as RawProductRow[]).map(normalizeProductRow);
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  return rows;
+}
+
 export async function lookupCatalogProducts(items: RequestLineInput[]): Promise<CatalogProduct[]> {
   const codes = new Set<string>();
   const names = new Set<string>();

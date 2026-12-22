@@ -94,14 +94,40 @@ export function buildProductImportTemplateCsv(): string {
   return lines.join("\r\n");
 }
 
-export function downloadProductImportTemplate(): void {
-  const blob = new Blob([buildProductImportTemplateCsv()], { type: "text/csv;charset=utf-8" });
+function downloadCsv(filename: string, csv: string): void {
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = "product-import-template.csv";
+  anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+export function downloadProductImportTemplate(): void {
+  downloadCsv("product-import-template.csv", buildProductImportTemplateCsv());
+}
+
+export function buildProductCatalogCsv(products: ProductRow[]): string {
+  const lines = [
+    PRODUCT_IMPORT_HEADERS.join(","),
+    ...products.map((product) =>
+      [
+        product.barcode,
+        product.sku,
+        product.clean_name,
+        product.rsp != null ? String(product.rsp) : "",
+        product.sociolla_sku ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    ),
+  ];
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+export function downloadProductCatalogCsv(products: ProductRow[]): void {
+  downloadCsv("catalog-skus.csv", buildProductCatalogCsv(products));
 }
 
 export interface ProductImportParseResult {
@@ -132,6 +158,7 @@ export function parseProductImportCsv(text: string): ProductImportParseResult {
 
   const products: ProductRow[] = [];
   const seenBarcodes = new Set<string>();
+  const seenSkus = new Set<string>();
 
   for (let r = 1; r < grid.length; r++) {
     const row = grid[r];
@@ -155,7 +182,12 @@ export function parseProductImportCsv(text: string): ProductImportParseResult {
       errors.push(`Row ${rowNum}: duplicate barcode "${barcode}" in file.`);
       continue;
     }
+    if (seenSkus.has(sku)) {
+      errors.push(`Row ${rowNum}: duplicate SKU "${sku}" in file.`);
+      continue;
+    }
     seenBarcodes.add(barcode);
+    seenSkus.add(sku);
 
     const rspRaw = col.rsp !== undefined ? cell("rsp") : "";
     const rsp = rspRaw ? parseRsp(rspRaw) : null;
