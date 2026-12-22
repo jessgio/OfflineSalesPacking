@@ -69,11 +69,7 @@ async function insertMarketingRequestItems(
     rsp: number | null;
   }>
 ) {
-  const first = await supabase.from("marketing_request_items").insert(itemRows);
-  if (!isMissingSkuColumn(first.error)) return first;
-  return supabase.from("marketing_request_items").insert(
-    itemRows.map(({ sku: _sku, ...row }) => row)
-  );
+  return supabase.from("marketing_request_items").insert(itemRows);
 }
 
 async function rememberMarketingRequestPurpose(purpose: string | null): Promise<void> {

@@ -14,6 +14,7 @@ Run these in the **Supabase SQL editor** before using **Master Box Shipping** (`
 10. `migrations/017_marketing_biteship_webhook.sql` — Biteship webhook status sync (run after 016)
 11. `migrations/018_products_rsp.sql` — `products.rsp` and `marketing_request_items.rsp` for shipment insurance value
 12. `migrations/020_product_sku.sql` — `products.sku` catalog SKU and `marketing_request_items.sku` for request lines and exports
+13. `migrations/021_require_request_catalog_sku.sql` — reject new request items that do not use a catalog SKU
 
 **Biteship** (marketing fulfillment at `/marketing/fulfill`): set `BITESHIP_API_KEY`, `BITESHIP_ORIGIN_POSTAL_CODE`, `BITESHIP_ORIGIN_ADDRESS`, and `BITESHIP_SHIPPER_PHONE` in Vercel env. Optional: `BITESHIP_SHIPPER_NAME`, `BITESHIP_SHIPPER_EMAIL`.
 
